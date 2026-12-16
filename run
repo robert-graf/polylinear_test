@@ -1,0 +1,49 @@
+How to call the script yourself
+
+Bare command (what the scripts wrap):
+
+cd /media/data/robert/code/polylinear_test
+export PYTHONPATH=/media/data/robert/code/polylinear_test
+/home/robert/anaconda3/envs/py3.12/bin/python run_registration_dataset.py \
+    --dataset /media/data/robert/datasets/dataset-spinegan_T2w_all
+
+For NOVA, swap the dataset and add the glob:
+/home/robert/anaconda3/envs/py3.12/bin/python run_registration_dataset.py \
+    --dataset /media/data/robert/datasets/dataset-nova \
+    --subject-glob 'nova*'
+
+Useful flags on run_registration_dataset.py:
+- --subject-glob 'spinegan001*' — restrict to a pattern
+- --limit 3 — first N only (good for smoke tests)
+- --no-skip-existing — force re-registration
+- --no-auto-spineps — skip the SPINEPS pre-step
+- --iso-mm 0.8 — isotropic sampling (default)
+- --ddevice cuda --gpu 0 — GPU selection
+- --test — naming preview only, no actual registration
+
+/home/robert/anaconda3/envs/py3.12/bin/python run_registration_dataset.py     --dataset /media/data/robert/datasets/dataset-spinegan_T2w_all --debug
+
+
+
+
+# review server
+  /home/robert/anaconda3/envs/py3.12/bin/python /media/data/robert/code/polylinear_test/review_server.py \
+    --dataset /media/data/robert/datasets/dataset-spinegan_T2w_all \
+    --dataset /media/data/robert/datasets/dataset-nova
+
+  # dataset sweep (pairs with recompute=True are the only ones that re-run)
+  cd /media/data/robert/code/polylinear_test && \
+  /home/robert/anaconda3/envs/py3.12/bin/python run_registration_dataset.py --iso-mm 0.8
+
+  If it OOMs again, drop the GPU resolution a notch with --iso-mm 1.0 (fewer voxels on the fixed grid; the polyrigid blend field is the biggest allocation, and
+  it scales cubically with 1/iso).
+
+  # nova00127 targeted rerun (after sequ-201 -1 label shift)
+  /home/robert/anaconda3/envs/py3.12/bin/python /media/data/robert/code/polylinear_test/run_registration_dataset.py \
+      --dataset /media/data/robert/datasets/dataset-nova \
+      --subject-glob 'nova00127'
+
+  # full nova sweep
+  /home/robert/anaconda3/envs/py3.12/bin/python /media/data/robert/code/polylinear_test/run_registration_dataset.py \
+      --dataset /media/data/robert/datasets/dataset-nova \
+      --subject-glob 'nova*'

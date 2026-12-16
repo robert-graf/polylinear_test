@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ pairing.subject }} · {{ pairing.pair }} — per-vertebra</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=2">
+<style>
+  .levels-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+  .level-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+  .level-card h3 { margin: 0 0 6px; font-size: 13px; font-family: ui-monospace, monospace; }
+  .level-card img { max-width: 100%; display: block; border-radius: 6px; cursor: zoom-in; }
+  .level-card img.zoomed { position: fixed; inset: 0; margin: auto; max-width: 95vw; max-height: 95vh; background: #0a0a0a; z-index: 100; cursor: zoom-out; }
+  .levels-empty { color: var(--muted); padding: 20px; }
+</style>
+</head>
+<body>
+<header class="detail">
+  <a class="back" href="{{ url_for('pair_detail', dataset_slug=pairing.dataset_slug, pair_key=pairing.key) }}">← back to pair</a>
+  <h1>Per-vertebra axial <small>{{ pairing.subject }} · {{ pairing.pair }}{% if pairing.session %} · ses-{{ pairing.session }}{% endif %}</small></h1>
+</header>
+
+<main>
+{% if levels %}
+  <div class="levels-grid">
+    {% for name in levels %}
+    <div class="level-card">
+      <h3>{{ name }}</h3>
+      <img src="{{ url_for('levels_img', dataset_slug=pairing.dataset_slug, pair_key=pairing.key, level=name) }}" alt="{{ name }}">
+    </div>
+    {% endfor %}
+  </div>
+{% else %}
+  <p class="levels-empty">
+    No per-vertebra snapshots found for this pair yet. Generate them with:
+    <br>
+    <code>python snap_levels.py --dataset &lt;dataset&gt; --subject {{ pairing.subject }}</code>
+  </p>
+{% endif %}
+</main>
+
+<script>
+  // Click an image to zoom; click again to dismiss.
+  document.addEventListener("click", (e) => {
+    if (e.target.tagName === "IMG" && e.target.closest(".level-card")) {
+      e.target.classList.toggle("zoomed");
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") document.querySelectorAll("img.zoomed").forEach(i => i.classList.remove("zoomed"));
+  });
+</script>
+</body>
+</html>

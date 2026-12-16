@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Registration review</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=2">
+</head>
+<body>
+<header>
+  <h1>Registration review</h1>
+  <div class="filters">
+    <label>Dataset
+      <select id="f-dataset">
+        <option value="">All</option>
+        {% for s in slugs %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Status
+      <select id="f-status">
+        <option value="">Any</option>
+        <option value="pending">pending</option>
+        <option value="checked">checked</option>
+        <option value="recompute">recompute</option>
+        <option value="do-not-register">do-not-register</option>
+        <option value="remap-applied">remap-applied</option>
+        <option value="remap-pending">remap-pending</option>
+        <option value="delete">delete</option>
+        <option value="overrides">overrides</option>
+        <option value="wrong-wks">wrong-wks</option>
+        <option value="notes">notes</option>
+      </select>
+    </label>
+    <label>Search
+      <input id="f-search" type="search" placeholder="subject or pair">
+    </label>
+    <span class="count" id="count">loading…</span>
+  </div>
+</header>
+
+<main>
+  <div class="grid" id="grid"></div>
+</main>
+
+<script>
+  const CARD_TPL = (r) => `
+    <a class="card" href="${r.detail_url}">
+      <img loading="lazy" src="${r.snap_url}" alt="">
+      <div class="meta">
+        <div class="title"><span class="ds">${r.dataset}</span> ${r.subject}</div>
+        <div class="pair">${r.pair}${r.session ? " · ses-" + r.session : ""}</div>
+        <div class="chips">${r.chips.map(c => `<span class="chip chip--${c}">${c}</span>`).join("")}</div>
+      </div>
+    </a>`;
+
+  let ALL = [];
+  const grid = document.getElementById("grid");
+  const fDs = document.getElementById("f-dataset");
+  const fSt = document.getElementById("f-status");
+  const fSe = document.getElementById("f-search");
+  const count = document.getElementById("count");
+
+  // Natural-order key: "ct-14" > "ct-7". Must mirror review_server._natural_key.
+  function nkey(s) {
+    return (s || "").split(/(\d+)/).map(x => /^\d+$/.test(x) ? parseInt(x, 10) : x.toLowerCase());
+  }
+  function cmpSeq(a, b) {
+    const n = Math.min(a.length, b.length);
+    for (let i = 0; i < n; i++) {
+      const x = a[i], y = b[i];
+      if (typeof x !== typeof y) { // mixed types → numbers before strings
+        return typeof x === "number" ? -1 : 1;
+      }
+      if (x < y) return -1;
+      if (x > y) return 1;
+    }
+    return a.length - b.length;
+  }
+  function cmpRow(a, b) {
+    if (a.dataset !== b.dataset) return a.dataset < b.dataset ? -1 : 1;
+    const c = cmpSeq(nkey(a.subject), nkey(b.subject));
+    if (c !== 0) return c;
+    return cmpSeq(nkey(a.pair), nkey(b.pair));
+  }
+
+  function apply() {
+    const ds = fDs.value, st = fSt.value, se = fSe.value.trim().toLowerCase();
+    const rows = ALL.filter(r =>
+      (!ds || r.dataset === ds)
+      && (!st || r.chips.includes(st))
+      && (!se || (r.subject + " " + r.pair).toLowerCase().includes(se))
+    );
+    rows.sort(cmpRow);
+    grid.innerHTML = rows.map(CARD_TPL).join("");
+    count.textContent = `${rows.length} / ${ALL.length}`;
+  }
+  [fDs, fSt, fSe].forEach(el => el.addEventListener("input", apply));
+
+  fetch("/api/pairings.json?t=" + Date.now(), {cache: "no-store"}).then(r => r.json()).then(rows => {
+    ALL = rows.slice().sort(cmpRow);
+    apply();
+  });
+</script>
+</body>
+</html>

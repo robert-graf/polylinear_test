@@ -1,0 +1,67 @@
+# Jupyter
+*.ipynb
+.ipynb_checkpoints/
+
+# Caches / build
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local-only dirs
+output/
+old/
+.claude/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Env
+.env
+.env.*
+venv/
+.venv/
+
+# Images / media (avoid accidental dataset/figure leaks)
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.bmp
+*.tif
+*.tiff
+*.svg
+*.pdf
+*.webp
+*.heic
+
+# Scientific / medical data
+*.nii
+*.nii.gz
+*.mha
+*.mhd
+*.raw
+*.dcm
+*.nrrd
+*.npy
+*.npz
+*.h5
+*.hdf5
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+
+# Logs
+*.log
+logs/

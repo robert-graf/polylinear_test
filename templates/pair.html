@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ pairing.subject }} / {{ pairing.pair }}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=2">
+</head>
+<body>
+<header class="detail">
+  <a class="back" href="/">← back</a>
+  <h1>
+    <span class="ds">{{ pairing.dataset_slug }}</span>
+    {{ pairing.subject }}
+    <small>/ {{ pairing.pair }}{% if pairing.session %} · ses-{{ pairing.session }}{% endif %}</small>
+  </h1>
+  <div class="chips" id="chips">
+    {% for c in chips %}<span class="chip chip--{{ c }}">{{ c }}</span>{% endfor %}
+  </div>
+  <nav class="prevnext">
+    <a href="{{ url_for('levels_page', dataset_slug=pairing.dataset_slug, pair_key=pairing.key) }}"
+       target="_blank" rel="noopener"
+       title="Per-vertebra axial snapshots (from snap_levels.py)">per-vertebra ↗</a>
+    {% if next_unchecked_p %}<a href="{{ url_for('pair_detail', dataset_slug=next_unchecked_p.dataset_slug, pair_key=next_unchecked_p.key) }}"
+       title="Jump to the next pair that has not been marked 'Reviewed — looks OK'">skip checked →</a>{% endif %}
+    {% if prev_p %}<a href="{{ url_for('pair_detail', dataset_slug=prev_p.dataset_slug, pair_key=prev_p.key) }}">← prev</a>{% endif %}
+    {% if next_p %}<a href="{{ url_for('pair_detail', dataset_slug=next_p.dataset_slug, pair_key=next_p.key) }}">next →</a>{% endif %}
+  </nav>
+</header>
+
+<main class="detail">
+  <div class="snaps">
+    <figure class="snap">
+      <figcaption>Overview — registration side-by-side</figcaption>
+      <img src="{{ url_for('snap', dataset_slug=pairing.dataset_slug, pair_key=pairing.key) }}" alt="overview snapshot">
+    </figure>
+    {% if has_mr_snap %}
+    <figure class="snap">
+      <figcaption>Stitched T2w (SPINEPS)</figcaption>
+      <img src="{{ url_for('spineps_snap', dataset_slug=pairing.dataset_slug, pair_key=pairing.key, side='mr') }}" alt="stitched T2w SPINEPS snapshot">
+    </figure>
+    {% endif %}
+    {% if has_ct_snap %}
+    <figure class="snap">
+      <figcaption>CT (SPINEPS)</figcaption>
+      <img src="{{ url_for('spineps_snap', dataset_slug=pairing.dataset_slug, pair_key=pairing.key, side='ct') }}" alt="CT SPINEPS snapshot">
+    </figure>
+    {% endif %}
+  </div>
+
+  <form id="review-form">
+    <section>
+      <label class="row">
+        <input type="checkbox" name="checked" {% if review.checked %}checked{% endif %}>
+        <span>Reviewed &mdash; this pairing looks OK</span>
+      </label>
+      <label class="row">
+        <input type="checkbox" name="recompute" {% if review.recompute %}checked{% endif %}>
+        <span>Recompute this pairing on next sweep</span>
+      </label>
+      <label class="row">
+        <input type="checkbox" name="do_not_register" {% if review.do_not_register %}checked{% endif %}>
+        <span>Do not register</span>
+      </label>
+      <label class="row" style="margin-top: 0.75rem;">
+        <input type="checkbox" name="do_not_stitch_mr" {% if review.do_not_stitch_mr %}checked{% endif %}>
+        <span>Use MR station instead</span>
+      </label>
+    </section>
+
+    <section>
+      <h2>Wrong vertebrae (WK)</h2>
+      <p class="hint">Audit field — flags which WK the registration got wrong. Does not drive the sweep by itself.</p>
+      <div id="wrong-wks" class="chips-input">
+        {% for v in vert_options %}
+          <label class="chip-check">
+            <input type="checkbox" name="wrong_wks" value="{{ v.id }}"
+              {% if v.id in review.wrong_wks %}checked{% endif %}>
+            <span>{{ v.id }}={{ v.name }}</span>
+          </label>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section>
+      <h2>Force label remap</h2>
+      <p class="hint">Applied after the automatic sacrum-walk remap. <code>side</code> picks the modality whose mask is relabeled.</p>
+      <p id="remap-status" class="remap-status {% if not review.label_remap %}empty{% elif remap_pending %}warn{% else %}ok{% endif %}">
+        {% if not review.label_remap %}No remap entries.
+        {% elif remap_pending %}Pending — pair outputs were deleted; next sweep run will recompute with this remap.
+        {% else %}Applied — registered outputs are newer than this review.{% endif %}
+      </p>
+      <table class="rows" id="remap">
+        <thead><tr><th>side</th><th>from</th><th>to</th><th></th></tr></thead>
+        <tbody>
+          {% for r in review.label_remap %}
+          <tr>
+            <td><select name="remap-side">{% for s in side_choices %}<option value="{{ s }}" {% if s==r.side %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></td>
+            <td><select name="remap-from">{% for v in vert_options %}<option value="{{ v.id }}" {% if v.id==r['from'] %}selected{% endif %}>{{ v.id }}={{ v.name }}</option>{% endfor %}</select></td>
+            <td><select name="remap-to">{% for v in vert_options %}<option value="{{ v.id }}" {% if v.id==r.to %}selected{% endif %}>{{ v.id }}={{ v.name }}</option>{% endfor %}</select></td>
+            <td><button type="button" class="rm">×</button></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <button type="button" id="remap-add">+ add remap</button>
+      <button type="button" id="remap-shift" title="One remap row per vertebra, V → V+N">+ shift all by N…</button>
+    </section>
+
+    <section>
+      <h2>Force label delete</h2>
+      <p class="hint">Zeroes the label in the respective vert mask before registration.</p>
+      <table class="rows" id="delete">
+        <thead><tr><th>side</th><th>label</th><th></th></tr></thead>
+        <tbody>
+          {% for r in review.label_delete %}
+          <tr>
+            <td><select name="del-side">{% for s in side_choices %}<option value="{{ s }}" {% if s==r.side %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></td>
+            <td><select name="del-label">{% for v in vert_options %}<option value="{{ v.id }}" {% if v.id==r.label %}selected{% endif %}>{{ v.id }}={{ v.name }}</option>{% endfor %}</select></td>
+            <td><button type="button" class="rm">×</button></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <button type="button" id="delete-add">+ add delete</button>
+    </section>
+
+    <section>
+      <h2>Optimisation overrides</h2>
+      <p class="hint">Leave blank to keep the default.</p>
+      <div class="grid2">
+        <label>iso_mm
+          <input type="number" step="0.01" name="iso_mm" value="{{ review.overrides.iso_mm if review.overrides.iso_mm is not none else '' }}">
+        </label>
+        <label>crop_margin_vox
+          <input type="number" step="1" name="crop_margin_vox" value="{{ review.overrides.crop_margin_vox if review.overrides.crop_margin_vox is not none else '' }}">
+        </label>
+        <label>refine_independent
+          <select name="refine_independent">
+            {% for opt in refine_choices %}
+              <option value="{{ opt }}" {% if (review.overrides.refine_independent is none and opt=='null') or (review.overrides.refine_independent is sameas true and opt=='true') or (review.overrides.refine_independent is sameas false and opt=='false') or (review.overrides.refine_independent == 'non_horn' and opt=='non_horn') %}selected{% endif %}>{{ opt }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+      <label class="row">
+        <input type="checkbox" name="crop_ct_to_vert" {% if review.overrides.crop_ct_to_vert %}checked{% endif %}>
+        <span>Crop CT to spine before registration</span>
+      </label>
+      <label class="row">
+        <input type="checkbox" name="trim_mr_s1" {% if review.overrides.trim_mr_s1 %}checked{% endif %}>
+        <span>Trim sacrum (label 26, both sides) to top ~15 mm</span>
+      </label>
+      <label class="row">
+        <input type="checkbox" name="weight_sacrum_top" {% if review.overrides.weight_sacrum_top %}checked{% endif %}>
+        <span>Weight sacrum top (voxel-weighted Dice, linear 1.0 → 0.1 along S1)</span>
+      </label>
+    </section>
+
+    <section>
+      <h2>Notes</h2>
+      <textarea name="notes" rows="4" placeholder="free text">{{ review.notes or '' }}</textarea>
+    </section>
+
+    <div class="save-row">
+      <button type="submit" id="save">Save</button>
+      <button type="button" id="delete-outputs" class="danger"
+              title="Delete this pair's registered output files so the next sweep rebuilds. Useful when a subject-level setting changed without any mutating field toggling on this pair.">Force recompute (delete outputs)</button>
+      <span id="save-status"></span>
+      <span class="updated">{% if review.updated_at %}last saved {{ review.updated_at }}{% endif %}</span>
+    </div>
+  </form>
+</main>
+
+<template id="tpl-remap-row">
+  <tr>
+    <td><select name="remap-side">{% for s in side_choices %}<option value="{{ s }}">{{ s }}</option>{% endfor %}</select></td>
+    <td><select name="remap-from">{% for v in vert_options %}<option value="{{ v.id }}">{{ v.id }}={{ v.name }}</option>{% endfor %}</select></td>
+    <td><select name="remap-to">{% for v in vert_options %}<option value="{{ v.id }}">{{ v.id }}={{ v.name }}</option>{% endfor %}</select></td>
+    <td><button type="button" class="rm">×</button></td>
+  </tr>
+</template>
+<template id="tpl-delete-row">
+  <tr>
+    <td><select name="del-side">{% for s in side_choices %}<option value="{{ s }}">{{ s }}</option>{% endfor %}</select></td>
+    <td><select name="del-label">{% for v in vert_options %}<option value="{{ v.id }}">{{ v.id }}={{ v.name }}</option>{% endfor %}</select></td>
+    <td><button type="button" class="rm">×</button></td>
+  </tr>
+</template>
+
+<script>
+  const POST_URL = location.pathname;
+
+  function addRow(tableId, tplId) {
+    const tbody = document.querySelector(`#${tableId} tbody`);
+    const tpl = document.getElementById(tplId);
+    tbody.appendChild(tpl.content.cloneNode(true));
+  }
+  document.getElementById("remap-add").addEventListener("click", () => addRow("remap", "tpl-remap-row"));
+  document.getElementById("delete-add").addEventListener("click", () => addRow("delete", "tpl-delete-row"));
+  document.addEventListener("click", (e) => {
+    if (e.target.classList.contains("rm")) e.target.closest("tr").remove();
+  });
+
+  // Quick "shift all vertebra by N" expander: writes one explicit remap row
+  // per vertebra id V -> V+N (only when V+N is a valid id). Each row is
+  // separately editable afterwards, matching the audit-friendly intent.
+  const VERT_OPTIONS = {{ vert_options | tojson }};
+  const VERT_VALID = new Set(VERT_OPTIONS.map(v => v.id));
+  document.getElementById("remap-shift").addEventListener("click", () => {
+    const nStr = prompt("Shift all vertebra labels by (e.g. +1 or -1):", "+1");
+    if (nStr === null || nStr.trim() === "") return;
+    const n = parseInt(nStr.trim(), 10);
+    if (isNaN(n) || n === 0) { alert("Enter a non-zero integer."); return; }
+    const side = (prompt("Side? Enter 'mr' or 'ct':", "mr") || "").trim().toLowerCase();
+    if (side !== "mr" && side !== "ct") { alert("Side must be 'mr' or 'ct'."); return; }
+    let added = 0;
+    VERT_OPTIONS.forEach(v => {
+      const target = v.id + n;
+      if (!VERT_VALID.has(target)) return;
+      addRow("remap", "tpl-remap-row");
+      const tr = document.querySelector("#remap tbody").lastElementChild;
+      tr.querySelector('[name="remap-side"]').value = side;
+      tr.querySelector('[name="remap-from"]').value = String(v.id);
+      tr.querySelector('[name="remap-to"]').value = String(target);
+      added += 1;
+    });
+    // Fire an `input` on the form so the dirty-tracker knows these rows arrived.
+    document.getElementById("review-form").dispatchEvent(new Event("input", {bubbles: true}));
+    if (added === 0) alert("No rows added — shift would move every vertebra out of range.");
+  });
+
+  function readRows(tableId, cols) {
+    const rows = document.querySelectorAll(`#${tableId} tbody tr`);
+    return Array.from(rows).map(tr => {
+      const o = {};
+      cols.forEach(([name, key]) => {
+        const el = tr.querySelector(`[name="${name}"]`);
+        if (el) o[key] = (name.endsWith("side") ? el.value : Number(el.value));
+      });
+      return o;
+    });
+  }
+
+  const form = document.getElementById("review-form");
+  const status = document.getElementById("save-status");
+  const chipsEl = document.getElementById("chips");
+
+  function buildPayload() {
+    const wks = Array.from(document.querySelectorAll('input[name="wrong_wks"]:checked')).map(x => Number(x.value));
+    return {
+      checked: form.checked.checked,
+      recompute: form.recompute.checked,
+      do_not_register: form.do_not_register.checked,
+      do_not_stitch_mr: form.do_not_stitch_mr.checked,
+      wrong_wks: wks,
+      label_remap: readRows("remap", [["remap-side", "side"], ["remap-from", "from"], ["remap-to", "to"]]),
+      label_delete: readRows("delete", [["del-side", "side"], ["del-label", "label"]]),
+      overrides: {
+        iso_mm: form.iso_mm.value === "" ? null : Number(form.iso_mm.value),
+        crop_margin_vox: form.crop_margin_vox.value === "" ? null : Number(form.crop_margin_vox.value),
+        refine_independent: form.refine_independent.value,
+        crop_ct_to_vert: form.crop_ct_to_vert.checked,
+        trim_mr_s1: form.trim_mr_s1.checked,
+        weight_sacrum_top: form.weight_sacrum_top.checked,
+      },
+      notes: form.notes.value,
+    };
+  }
+
+  // Dirty-tracking so prev/next can warn before discarding unsaved changes.
+  // Any form interaction flips `dirty`; a successful save clears it.
+  let dirty = false;
+  form.addEventListener("input",  () => { dirty = true; });
+  form.addEventListener("change", () => { dirty = true; });
+
+  async function save() {
+    const payload = buildPayload();
+    status.textContent = "saving…";
+    const resp = await fetch(POST_URL, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(payload),
+    });
+    if (!resp.ok) { status.textContent = "save failed"; return false; }
+    const data = await resp.json();
+    const log = (data.review && data.review._remap_log) || [];
+    status.textContent = log.length ? `saved ✓ (remapped ${log.length} mask${log.length>1?"s":""})` : "saved ✓";
+    chipsEl.innerHTML = data.chips.map(c => `<span class="chip chip--${c}">${c}</span>`).join("");
+    if (log.length) {
+      // Snapshots were regenerated server-side; force the <img>s to refetch.
+      document.querySelectorAll(".snap img").forEach(img => {
+        const base = img.src.split("?")[0];
+        img.src = base + "?t=" + Date.now();
+      });
+    }
+    dirty = false;
+    setTimeout(() => { status.textContent = ""; }, 4000);
+    return true;
+  }
+  form.addEventListener("submit", (e) => { e.preventDefault(); save(); });
+
+  // "Force recompute" — ask the server to delete this pair's registered
+  // outputs so the next sweep rebuilds. Useful when a subject-level setting
+  // (e.g. do_not_stitch_mr) changed and we need another pair's outputs
+  // invalidated without flipping its own mutating field.
+  document.getElementById("delete-outputs").addEventListener("click", async () => {
+    if (!confirm("Delete this pair's registered output files so the next sweep rebuilds it?\n\nThis is not reversible — the on-disk warped T2w/CT/snap/vert/subreg for this pair will be removed.")) return;
+    status.textContent = "deleting…";
+    const resp = await fetch(POST_URL + "/delete-outputs", {method: "POST"});
+    if (!resp.ok) { status.textContent = "delete failed"; return; }
+    const data = await resp.json();
+    status.textContent = "outputs deleted — next sweep will rebuild";
+    chipsEl.innerHTML = data.chips.map(c => `<span class="chip chip--${c}">${c}</span>`).join("");
+    setTimeout(() => { status.textContent = ""; }, 6000);
+  });
+
+  // Auto-save the top triage checkboxes so quick decisions ("reviewed",
+  // "recompute", "do not register", "do not stitch MR") don't require
+  // clicking Save.
+  ["checked", "recompute", "do_not_register", "do_not_stitch_mr"].forEach(name => {
+    const el = form.elements[name];
+    if (el) el.addEventListener("change", () => { save(); });
+  });
+
+  // prev/next warn before navigating away from unsaved changes. Two-step
+  // confirm gives the three native outcomes: save & go, discard & go, stay.
+  function guardedNav(ev) {
+    if (!dirty) return;
+    ev.preventDefault();
+    const href = ev.currentTarget.href;
+    if (confirm("Unsaved changes.\n\nOK = save and continue.\nCancel = don't save yet.")) {
+      save().then(ok => { if (ok) location.href = href; });
+    } else if (confirm("Discard unsaved changes?\n\nOK = discard and go.\nCancel = stay here.")) {
+      dirty = false;
+      location.href = href;
+    }
+  }
+  document.querySelectorAll(".prevnext a, .back").forEach(a => a.addEventListener("click", guardedNav));
+
+  // Browser-level fallback for tab close / reload with unsaved edits.
+  window.addEventListener("beforeunload", (e) => {
+    if (dirty) { e.preventDefault(); e.returnValue = ""; }
+  });
+</script>
+</body>
+</html>
